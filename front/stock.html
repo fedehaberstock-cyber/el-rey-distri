@@ -441,16 +441,30 @@ window._crearProducto = crearProducto;
 async function cargarMovs(prodId) {
   const { data, error } = await supabase
     .from('mov_stock')
-    .select('id, tipo, cantidad, referencia_tipo, fecha, usuarios(nombre)')
+    .select('id, tipo, cantidad, referencia, referencia_tipo, fecha, usuarios(nombre)')
     .eq('producto_id', prodId)
     .order('fecha', { ascending: false })
     .limit(50);
   if (error) { movs = []; return; }
+
+  // Para los movimientos cuyo origen es un pedido, buscar la boleta para
+  // poder abrirla con un click.
+  const pedidoIds = [...new Set((data || [])
+    .filter(m => m.referencia_tipo === 'pedido' && m.referencia)
+    .map(m => m.referencia))];
+  const mapBoleta = new Map();
+  if (pedidoIds.length) {
+    const { data: bols } = await supabase.from('boletas')
+      .select('id, pedido_id').in('pedido_id', pedidoIds);
+    (bols || []).forEach(b => mapBoleta.set(b.pedido_id, b.id));
+  }
+
   movs = (data || []).map(m => ({
     tipo: m.tipo,
     cant: Number(m.cantidad),
     desc: m.referencia_tipo || m.tipo,
     fecha: m.fecha ? isoArg(m.fecha) : '',
+    boletaId: m.referencia_tipo === 'pedido' ? (mapBoleta.get(m.referencia) || null) : null,
   }));
 }
 
@@ -685,9 +699,10 @@ function renderDetalle() {
       <div class="movs">
         ${movs.length ? movs.map(m => {
           const pos = m.cant > 0;
-          return `<div class="mov">
+          const clickable = m.boletaId;
+          return `<div class="mov"${clickable ? ` onclick="window.open('./boleta.html?id=${m.boletaId}','_blank')" style="cursor:pointer"` : ''}>
             <div class="left">
-              <div class="desc">${tipos[m.tipo]||m.tipo}${m.desc && m.desc!==m.tipo?' — '+m.desc:''}</div>
+              <div class="desc">${tipos[m.tipo]||m.tipo}${m.desc && m.desc!==m.tipo?' — '+m.desc:''}${clickable?' <span style="color:var(--gold);font-size:11px">›</span>':''}</div>
               <div class="fecha">${fmtFecha(m.fecha)}</div>
             </div>
             <div class="cant ${pos?'pos':'neg-m'}">${pos?'+':''}${m.cant}</div>
