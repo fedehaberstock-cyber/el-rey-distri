@@ -145,7 +145,7 @@
 <script type="module">
 import { supabase } from './src/supabase.js';
 import { requireSession, tienePermiso } from './src/auth.js';
-import { exportCSV } from './src/utils.js?v=2';
+import { exportCSV, isoArg } from './src/utils.js?v=2';
 
 // ── AUTH + PERMISOS ────────────────────────────────────────────────────────
 const { usuario } = await requireSession();
@@ -159,7 +159,7 @@ const diasDesde = s => s ? Math.floor((HOY - new Date(s)) / 86400000) : 0;
 // Antes se usaba split('-') sobre el string completo → devolvía '15T14:56.../06/2026'.
 const fmtF = s => {
   if (!s) return '';
-  const [y, m, d] = s.slice(0, 10).split('-');
+  const [y, m, d] = (s.length > 10 ? isoArg(s) : s).split('-');
   return `${d}/${m}/${y}`;
 };
 const ars = n => new Intl.NumberFormat('es-AR', { style: 'currency', currency: 'ARS', maximumFractionDigits: 0 }).format(Math.abs(n));

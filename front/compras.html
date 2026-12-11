@@ -236,7 +236,7 @@
 <script type="module">
 import { supabase } from './src/supabase.js'
 import { requireSession, tienePermiso } from './src/auth.js'
-import { ars, imprimirPagina } from './src/utils.js?v=2'
+import { ars, imprimirPagina, isoArg } from './src/utils.js?v=2'
 
 const { usuario } = await requireSession()
 if (!tienePermiso('catalogo', 'vista')) { location.href = './login_home.html'; throw new Error('sin permiso') }
@@ -529,7 +529,7 @@ async function persistirOrden(grupo, canal) {
   const provId = grupo.proveedor_id !== 'sin' ? grupo.proveedor_id : null
   const ahora = new Date()
   const diasObj = proveedoresInfo[provId]?.dias_objetivo || 7
-  const estim = new Date(ahora.getTime() + diasObj * 86400000).toISOString().slice(0,10)
+  const estim = isoArg(new Date(ahora.getTime() + diasObj * 86400000))
   const { data: orden, error } = await supabase.from('ordenes_compra').insert({
     empresa_id: usuario.empresa_id,
     proveedor_id: provId,
@@ -633,7 +633,7 @@ let ingresoDetalle = null      // ingreso_id abierto
 
 async function cargarUltimosIngresos() {
   if (ingresosCache) return
-  const hace365 = new Date(Date.now() - 365 * 86400000).toISOString().slice(0, 10)
+  const hace365 = isoArg(new Date(Date.now() - 365 * 86400000))
   const { data } = await supabase.from('ingresos')
     .select('id, fecha, numero_boleta, total_declarado, total_calculado, cargos_aplicados, proveedor_id, proveedores(nombre), usuarios:usuario_id(nombre)')
     .eq('empresa_id', usuario.empresa_id)
@@ -655,9 +655,9 @@ async function cargarItemsIngreso(id) {
 async function cargarHistorico() {
   if (historicoCache) return
   const hoy = new Date()
-  const dHace30 = new Date(hoy.getTime() - 30*86400000).toISOString().slice(0,10)
-  const dHace90 = new Date(hoy.getTime() - 90*86400000).toISOString().slice(0,10)
-  const dHace365 = new Date(hoy.getTime() - 365*86400000).toISOString().slice(0,10)
+  const dHace30 = isoArg(new Date(hoy.getTime() - 30*86400000))
+  const dHace90 = isoArg(new Date(hoy.getTime() - 90*86400000))
+  const dHace365 = isoArg(new Date(hoy.getTime() - 365*86400000))
 
   const { data: ords } = await supabase.from('ordenes_compra')
     .select('id, proveedor_id, fecha_enviada, total_estimado, estado, proveedores(nombre)')
@@ -668,7 +668,7 @@ async function cargarHistorico() {
   const tot = { mes: 0, trim: 0, anio: 0 }
   const porProv = {}
   for (const o of (ords || [])) {
-    const f = (o.fecha_enviada || '').slice(0,10)
+    const f = (o.fecha_enviada ? isoArg(o.fecha_enviada) : '')
     const t = Number(o.total_estimado || 0)
     if (f >= dHace30) tot.mes += t
     if (f >= dHace90) tot.trim += t

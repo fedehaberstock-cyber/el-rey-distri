@@ -63,7 +63,7 @@
 <script type="module">
 import { supabase } from './src/supabase.js'
 import { requireSession, tienePermiso } from './src/auth.js'
-import { ars } from './src/utils.js?v=2'
+import { ars, isoArg } from './src/utils.js?v=2'
 
 const { usuario } = await requireSession()
 if (!tienePermiso('mis_numeros')) { location.href = './login_home.html'; throw new Error('sin permiso') }
@@ -288,7 +288,7 @@ function calcularKPIs(peds = pedidos, vis = visitas, rango = rangoFechas()) {
   const d1 = (rango.desde || '').slice(0,10), d2 = (rango.hasta || '').slice(0,10)
   // porcentaje: por pedido
   peds.forEach(p => {
-    const fecha = (p.fecha || '').slice(0,10)
+    const fecha = (p.fecha ? isoArg(p.fecha) : '')
     const r = comisionVigenteMis(fecha)
     if (r.tipo === 'porcentaje') {
       const sub = (p.pedido_items || []).reduce((ss, it) =>
@@ -327,7 +327,7 @@ function descuentosAplicados() {
   const out = []
   for (const p of pedidos) {
     const cliente = p.clientes?.nombre || 'Sin cliente'
-    const fecha = (p.fecha || '').slice(0, 10)
+    const fecha = (p.fecha ? isoArg(p.fecha) : '')
     const subPedido = (p.pedido_items || []).reduce((s, it) =>
       s + Number(it.cantidad) * Number(it.precio_unit) * (1 - Number(it.descuento||0)/100), 0)
 

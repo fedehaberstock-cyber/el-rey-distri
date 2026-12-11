@@ -110,7 +110,7 @@
 <script type="module">
 import { supabase } from './src/supabase.js'
 import { requireSession, tienePermiso } from './src/auth.js'
-import { ars, arsCent } from './src/utils.js?v=2'
+import { ars, arsCent, isoArg } from './src/utils.js?v=2'
 
 const { usuario } = await requireSession()
 if (!tienePermiso('catalogo', 'editar')) { location.href = './login_home.html'; throw new Error('sin permiso') }
@@ -1205,7 +1205,7 @@ async function guardarCostos() {
     const pp = pps.get(c.producto_id)
     if (pp) {
       const { error } = await supabase.from('producto_proveedor')
-        .update({ costo: c.costo_nuevo, actualizado_en: nowISO.slice(0,10) })
+        .update({ costo: c.costo_nuevo, actualizado_en: isoArg(new Date()) })
         .eq('id', pp.id)
       if (error) throw error
     } else {
@@ -1229,7 +1229,7 @@ async function guardarCostos() {
     // 3) Si es el preferido (actual o nuevo), actualizar costo oficial del producto
     if (esAhoraPreferido) {
       prodUpdate.costo = c.costo_nuevo
-      prodUpdate.ultimo_cambio_costo = nowISO
+      prodUpdate.ultimo_cambio_costo = isoArg(new Date())
     }
     // 4) Si pidió actualizar venta, el precio y su timestamp
     if (c.actualizar_venta && c.precio_sugerido > 0) {

@@ -139,7 +139,7 @@
 <script type="module">
 import { supabase } from './src/supabase.js';
 import { requireSession, tienePermiso } from './src/auth.js';
-import { exportCSV } from './src/utils.js?v=2';
+import { exportCSV, isoArg } from './src/utils.js?v=2';
 
 // ── AUTH + PERMISOS ────────────────────────────────────────────────────────
 const { usuario } = await requireSession();
@@ -167,11 +167,11 @@ function inicioSemana() {
 }
 function inicioMesAnterior() {
   const d = new Date(); d.setDate(1); d.setMonth(d.getMonth() - 1);
-  return d.toISOString().slice(0, 10);
+  return isoArg(d);
 }
 function finMesAnterior() {
   const d = new Date(); d.setDate(0); // last day of prev month
-  return d.toISOString().slice(0, 10);
+  return isoArg(d);
 }
 
 function formatFecha(s) {
@@ -240,7 +240,7 @@ async function cargarTodo() {
   todosLosCobros = (cobros || []).map(c => ({
     ...c,
     fechaTs: c.fecha || '',                 // timestamp completo (para ordenar y mostrar hora)
-    fecha:   (c.fecha || '').slice(0, 10),  // YYYY-MM-DD para filtros de rango
+    fecha:   (c.fecha ? isoArg(c.fecha) : ''),  // YYYY-MM-DD para filtros de rango
     nombreUsuario: c.usuarios?.nombre || 'Desconocido',
     nombreCliente: c.clientes?.nombre || 'Sin cliente',
     efectivo: (c.forma_pago === 'efectivo'       || !c.forma_pago) ? Math.abs(c.monto) : 0,

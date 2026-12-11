@@ -130,7 +130,7 @@
 <script type="module">
 import { supabase } from './src/supabase.js'
 import { requireSession } from './src/auth.js'
-import { ars, mostrarError } from './src/utils.js?v=2'
+import { ars, mostrarError, isoArg } from './src/utils.js?v=2'
 
 const { usuario } = await requireSession()
 if (usuario.rol !== 'admin') {
@@ -158,7 +158,7 @@ async function cargarPedidos() {
   pedidos = (data || []).map(p => ({
     id: p.id,
     num: '#' + p.id.slice(-4).toUpperCase(),
-    fecha: (p.fecha || '').slice(0, 10),
+    fecha: (p.fecha ? isoArg(p.fecha) : ''),
     cliente: p.clientes?.nombre || '',
     dir: p.clientes?.direccion || '',
     motivo: p.motivo_no_entrega || '',

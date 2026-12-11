@@ -93,7 +93,7 @@
 <script type="module">
 import { supabase } from './src/supabase.js';
 import { requireSession, tienePermiso } from './src/auth.js';
-import { ars, mostrarError } from './src/utils.js?v=2';
+import { ars, mostrarError, isoArg } from './src/utils.js?v=2';
 
 const { usuario } = await requireSession();
 if (!tienePermiso('pedidos')) { location.href = './login_home.html'; throw new Error('sin permiso'); }
@@ -185,7 +185,7 @@ async function cargar() {
         dir: p.clientes?.direccion || '',
         zonaId: p.clientes?.zona_id || null,
         vendedor: p.usuarios?.nombre || '',
-        fecha: (p.fecha || '').slice(0,10),
+        fecha: (p.fecha ? isoArg(p.fecha) : ''),
         fechaReparto: p.fecha_reparto,
         boletaId: p.boletas?.[0]?.id || null,
         total: Number(p.boletas?.[0]?.total || 0),

@@ -87,7 +87,7 @@
 <script type="module">
 import { supabase } from './src/supabase.js'
 import { requireSession, tienePermiso } from './src/auth.js'
-import { ars } from './src/utils.js?v=2'
+import { ars, isoArg } from './src/utils.js?v=2'
 
 const { usuario } = await requireSession()
 if (!tienePermiso('catalogo', 'editar')) { location.href = './login_home.html'; throw new Error('sin permiso') }
@@ -120,7 +120,7 @@ async function cargar() {
   if (e1) return err(e1)
   if (e2) return err(e2)
   productos = (prods || []).map(p => {
-    const ultCC  = p.ultimo_cambio_costo || (p.updated_at ? p.updated_at.slice(0, 10) : null)
+    const ultCC  = p.ultimo_cambio_costo || (p.updated_at ? isoArg(p.updated_at) : null)
     const ultCP  = p.ultimo_cambio_precio || null
     const ultRev = p.ultima_revision_precio || null
     // Frescura: fecha más reciente entre revisión, cambio de costo y cambio de precio.

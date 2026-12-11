@@ -189,7 +189,7 @@
 <script type="module">
 import { supabase } from './src/supabase.js';
 import { requireSession, tienePermiso } from './src/auth.js';
-import { isoArg } from './src/utils.js';
+import { isoArg } from './src/utils.js?v=2';
 
 // ── AUTH ───────────────────────────────────────────────────────────────────
 const { usuario } = await requireSession();
@@ -216,7 +216,7 @@ const HOY     = new Date();
 const diasDesde = s => s ? Math.floor((HOY - new Date(s)) / 86400000) : 9999;
 const claseStock  = n => n < 0 ? 'neg' : n === 0 ? 'zero' : n <= 5 ? 'bajo' : 'ok';
 const labelStock  = n => n < 0 ? 'Negativo' : n === 0 ? 'Sin stock' : n <= 5 ? 'Stock bajo' : 'Normal';
-const fmtFecha    = s => s ? s.slice(0,10).split('-').reverse().join('/') : '—';
+const fmtFecha    = s => s ? (s.length > 10 ? isoArg(s) : s).split('-').reverse().join('/') : '—';
 const DIAS_ALERTA = 45;
 
 // ── ESTADO ─────────────────────────────────────────────────────────────────
@@ -309,7 +309,7 @@ async function cargarTodo() {
   }
 
   productos = (prods || []).map(p => {
-    const ultCC  = p.ultimo_cambio_costo || (p.updated_at ? p.updated_at.slice(0, 10) : null);
+    const ultCC  = p.ultimo_cambio_costo || (p.updated_at ? isoArg(p.updated_at) : null);
     const ultCP  = p.ultimo_cambio_precio || null;
     const ultRev = p.ultima_revision_precio || null;
     // "Frescura" del precio: la fecha más reciente entre revisión manual,
@@ -346,7 +346,7 @@ async function cargarTodo() {
       cat: p.categoria || 'Sin categoría',
       prov: p.proveedores?.nombre || 'Sin proveedor',
       costo: p.costo || 0, precio: p.precio || 0,
-      eliminado: p.updated_at ? p.updated_at.slice(0, 10) : null,
+      eliminado: p.updated_at ? isoArg(p.updated_at) : null,
     }));
   }
 }
@@ -644,7 +644,7 @@ window._provAltEdit = async (ppId) => {
   const costo = parseFloat(costoStr);
   if (!(costo >= 0)) return;
   const { error } = await supabase.from('producto_proveedor')
-    .update({ costo, actualizado_en: new Date().toISOString().slice(0,10) })
+    .update({ costo, actualizado_en: isoArg(new Date()) })
     .eq('id', ppId);
   if (error) { alert('Error: ' + error.message); return; }
   await cargarTodo(); render();
@@ -1241,7 +1241,7 @@ function _lpResolverDesc(p) {
 function _lpGenerarTexto() {
   const hoy = new Date().toLocaleDateString('es-AR', { timeZone: 'America/Argentina/Cordoba' });
   const cutoff = _lpOpts.diasRec > 0
-    ? new Date(Date.now() - _lpOpts.diasRec * 86400000).toISOString().slice(0,10)
+    ? isoArg(new Date(Date.now() - _lpOpts.diasRec * 86400000))
     : null;
 
   let lista = productos.filter(p => {
