@@ -16,11 +16,19 @@
   .tab{ border-bottom-width:2px; margin-bottom:-1px }
 
   .periodo{ padding:14px 18px; border-bottom:1px solid var(--line-soft);
-    display:flex; gap:6px; align-items:center; font-size:13px }
+    display:flex; flex-wrap:wrap; gap:6px; align-items:center; font-size:13px }
   .periodo button{ padding:6px 12px; border:1px solid var(--line); background:#fff;
     border-radius:999px; font-size:12px; font-weight:600; cursor:pointer; font-family:inherit;
     color:var(--ink-soft) }
   .periodo button.active{ background:var(--gold); color:#fff; border-color:var(--gold) }
+
+  .rango{ display:flex; gap:8px; align-items:flex-end; padding:12px 18px;
+    border-bottom:1px solid var(--line-soft) }
+  .rango label{ flex:1; min-width:0; font-size:11px; font-weight:600; color:var(--ink-soft) }
+  .rango input{ display:block; width:100%; margin-top:4px; padding:8px; font-size:14px;
+    border:1px solid var(--line); border-radius:10px; background:#fff; color:var(--ink); font-family:inherit }
+  .rango button{ flex-shrink:0; padding:9px 14px; border:none; border-radius:10px;
+    background:var(--gold); color:#fff; font-size:13px; font-weight:600; cursor:pointer; font-family:inherit }
 
   section{ padding:14px 18px }
   .kpi-grid{ display:grid; grid-template-columns:1fr 1fr; gap:10px; margin-bottom:16px }
@@ -71,14 +79,18 @@ if (!tienePermiso('mis_numeros')) { location.href = './login_home.html'; throw n
 // admin puede elegir preventista; el resto solo ve lo suyo
 const esAdmin = usuario.rol === 'admin'
 
-let periodo = 'mes'    // 'sem' | 'mes' | 'anio'
-let tab = 'kpi'        // 'kpi' | 'cats' | 'ranking'
+let periodo = 'mes'    // 'dia' | 'sem' | 'mes' | 'anio' | 'rango'
+let rangoDesde = ''    // YYYY-MM-DD, solo para periodo 'rango'
+let rangoHasta = ''
+let tab = 'kpi'        // 'kpi' | 'caja' | 'cats' | 'desc' | 'ranking'
 let usuarioId = usuario.id
 let preventistasList = []
 let pedidos = []
 let pedidosPrev = []
 let comisionConfig = { tipo: 'porcentaje', valor: 5 }  // default si no se setea
 let comisionHist = []  // historial versionado del usuario seleccionado
+let efectivo = { total: 0, cobros: 0 }
+let efectivoPrev = { total: 0, cobros: 0 }
 let visitas = []
 let visitasPrev = []
 let itemsPedidos = []  // pedido_items con join al producto
@@ -86,6 +98,12 @@ let rankingMes = []    // [{usuario_id, nombre, total, pedidos}]
 let cargando = true
 
 function rangoFechas() {
+  if (periodo === 'rango') {
+    return {
+      desde: new Date(rangoDesde + 'T00:00:00-03:00').toISOString(),
+      hasta: new Date(rangoHasta + 'T23:59:59.999-03:00').toISOString(),
+    }
+  }
   const hoy = new Date()
   let desde
   if (periodo === 'dia') {
@@ -139,6 +157,21 @@ async function fetchAllPaginado(makeQuery) {
   return { data: todos }
 }
 
+// Efectivo cobrado por el usuario seleccionado. Mismo criterio que el reporte
+// de recaudación: un pago sin forma_pago cuenta como efectivo.
+async function cargarEfectivo(desde, hasta) {
+  const { data, error } = await fetchAllPaginado(() => supabase.from('mov_cuenta')
+    .select('id, monto')
+    .eq('empresa_id', usuario.empresa_id)
+    .eq('usuario_id', usuarioId)
+    .eq('tipo', 'pago')
+    .or('forma_pago.eq.efectivo,forma_pago.is.null')
+    .gte('fecha', desde).lte('fecha', hasta)
+    .order('fecha', { ascending: false }).order('id'))
+  if (error) throw error
+  return { total: data.reduce((s, m) => s + Math.abs(Number(m.monto) || 0), 0), cobros: data.length }
+}
+
 async function cargar() {
   cargando = true; render()
   const { desde, hasta } = rangoFechas()
@@ -190,8 +223,8 @@ async function cargar() {
     .select('id, fecha, resultado, motivo, cliente_id')
     .eq('empresa_id', usuario.empresa_id)
     .eq('usuario_id', usuarioId)
-    .gte('fecha', desde.split('T')[0])
-    .lte('fecha', hasta.split('T')[0])
+    .gte('fecha', isoArg(desde))
+    .lte('fecha', isoArg(hasta))
     .order('fecha', { ascending: false }))
   if (e2) console.warn('visitas:', e2.message)
   visitas = vis || []
@@ -211,12 +244,21 @@ async function cargar() {
       .select('cliente_id, resultado')
       .eq('empresa_id', usuario.empresa_id)
       .eq('usuario_id', usuarioId)
-      .gte('fecha', pDesde.split('T')[0])
-      .lte('fecha', pHasta.split('T')[0])
+      .gte('fecha', isoArg(pDesde))
+      .lte('fecha', isoArg(pHasta))
       .order('fecha', { ascending: false })),
   ])
   pedidosPrev = pedsP || []
   visitasPrev = visP || []
+
+  try {
+    [efectivo, efectivoPrev] = await Promise.all([
+      cargarEfectivo(desde, hasta), cargarEfectivo(pDesde, pHasta),
+    ])
+  } catch (e) {
+    document.getElementById('root').innerHTML = `<div class="err">Error al cargar el efectivo: ${e.message}</div>`
+    return
+  }
 
   // ranking de preventistas — solo admin lo ve completo;
   // el preventista ve solo "tu posición de N" sin nombres
@@ -285,7 +327,7 @@ function calcularKPIs(peds = pedidos, vis = visitas, rango = rangoFechas()) {
   const ticketProm = cantPedidos ? totalMonto / cantPedidos : 0
   // Comisión con tasa vigente a la fecha de cada pedido (no retroactiva).
   let comisionEstim = 0
-  const d1 = (rango.desde || '').slice(0,10), d2 = (rango.hasta || '').slice(0,10)
+  const d1 = isoArg(rango.desde), d2 = isoArg(rango.hasta)
   // porcentaje: por pedido
   peds.forEach(p => {
     const fecha = (p.fecha ? isoArg(p.fecha) : '')
@@ -302,7 +344,7 @@ function calcularKPIs(peds = pedidos, vis = visitas, rango = rangoFechas()) {
     .forEach(h => { comisionEstim += prorratearFijoMis(h, d1, d2) })
   // fallback si no hay historial y el actual es fijo
   if (!comisionHist.length && comisionConfig.tipo === 'fijo') {
-    const dias = Math.max(1, (new Date(d2) - new Date(d1)) / 86400000)
+    const dias = (new Date(d2) - new Date(d1)) / 86400000 + 1
     comisionEstim = Number(comisionConfig.valor || 0) * dias / 30
   }
 
@@ -396,15 +438,28 @@ function render() {
       <button class="${periodo==='sem'?'active':''}" onclick="window._setPer('sem')">Semana</button>
       <button class="${periodo==='mes'?'active':''}" onclick="window._setPer('mes')">Mes</button>
       <button class="${periodo==='anio'?'active':''}" onclick="window._setPer('anio')">Año</button>
+      <button class="${periodo==='rango'?'active':''}" onclick="window._setPer('rango')">Personalizado</button>
     </div>
+    ${periodo === 'rango' ? `
+      <div class="rango">
+        <label>Desde<input type="date" id="rango-desde" value="${rangoDesde}"></label>
+        <label>Hasta<input type="date" id="rango-hasta" value="${rangoHasta}"></label>
+        <button onclick="window._aplicarRango()">Aplicar</button>
+      </div>` : ''}
     <div class="tabs">
       <div class="tab ${tab==='kpi'?'active':''}" onclick="window._setTab('kpi')">KPIs</div>
+      <div class="tab ${tab==='caja'?'active':''}" onclick="window._setTab('caja')">Comisión y efectivo</div>
       <div class="tab ${tab==='cats'?'active':''}" onclick="window._setTab('cats')">Categorías</div>
       <div class="tab ${tab==='desc'?'active':''}" onclick="window._setTab('desc')">Descuentos</div>
       ${esAdmin ? `<div class="tab ${tab==='ranking'?'active':''}" onclick="window._setTab('ranking')">Ranking</div>` : ''}
     </div>
     <div id="tab-body"></div>`
   renderBody()
+}
+
+function etiquetaComision() {
+  return comisionConfig.tipo === 'porcentaje' ? ` (${comisionConfig.valor}%)`
+    : comisionConfig.tipo === 'fijo' ? ' (fijo)' : ''
 }
 
 function renderBody() {
@@ -422,7 +477,7 @@ function renderBody() {
           </div>
           <div class="kpi dst">
             <div class="nro">${ars(k.comisionEstim)}</div>
-            <div class="desc">Comisión estimada${comisionConfig.tipo==='porcentaje'?` (${comisionConfig.valor}%)`:comisionConfig.tipo==='fijo'?` (fijo)`:''}</div>
+            <div class="desc">Comisión estimada${etiquetaComision()}</div>
             ${delta(k.comisionEstim, kp.comisionEstim)}
           </div>
           <div class="kpi">
@@ -449,6 +504,24 @@ function renderBody() {
         ${k.conversion === null ? `<div style="background:var(--amber-bg);border:1px solid var(--amber-tx);border-radius:10px;padding:10px;font-size:12px;color:var(--amber-tx)">
           💡 Para ver tu % de conversión, registrá las visitas en las que no tomaste pedido desde la pantalla de tomar pedido (botón "No compró").
         </div>` : ''}
+      </section>`
+  } else if (tab === 'caja') {
+    const k = calcularKPIs()
+    const kp = calcularKPIs(pedidosPrev, visitasPrev, rangoFechasPrev())
+    el.innerHTML = `
+      <section>
+        <div class="kpi-grid">
+          <div class="kpi dst">
+            <div class="nro">${ars(k.comisionEstim)}</div>
+            <div class="desc">Comisión estimada${etiquetaComision()}</div>
+            ${delta(k.comisionEstim, kp.comisionEstim)}
+          </div>
+          <div class="kpi dst">
+            <div class="nro">${ars(efectivo.total)}</div>
+            <div class="desc">Efectivo recaudado · ${efectivo.cobros} cobro${efectivo.cobros === 1 ? '' : 's'}</div>
+            ${delta(efectivo.total, efectivoPrev.total)}
+          </div>
+        </div>
       </section>`
   } else if (tab === 'cats') {
     const cats = topCategorias().slice(0, 10)
@@ -545,7 +618,22 @@ function renderBody() {
 }
 
 window._setUsr = v => { usuarioId = v; cargar() }
-window._setPer = v => { periodo = v; cargar() }
+window._setPer = v => {
+  if (v === 'rango') {
+    if (periodo === 'rango') return
+    const r = rangoFechas()
+    rangoDesde = isoArg(r.desde); rangoHasta = isoArg(r.hasta)
+  }
+  periodo = v; cargar()
+}
+window._aplicarRango = () => {
+  const d = document.getElementById('rango-desde').value
+  const h = document.getElementById('rango-hasta').value
+  if (!d || !h) { alert('Elegí las dos fechas.'); return }
+  if (d > h) { alert('La fecha "Desde" no puede ser posterior a "Hasta".'); return }
+  rangoDesde = d; rangoHasta = h
+  cargar()
+}
 window._setTab = v => { tab = v; renderBody() }
 
 await cargar()
