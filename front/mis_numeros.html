@@ -89,8 +89,9 @@ let pedidos = []
 let pedidosPrev = []
 let comisionConfig = { tipo: 'porcentaje', valor: 5 }  // default si no se setea
 let comisionHist = []  // historial versionado del usuario seleccionado
-let efectivo = { total: 0, cobros: 0 }
-let efectivoPrev = { total: 0, cobros: 0 }
+let efectivo = { total: 0, cobros: 0, dias: [] }
+let efectivoPrev = { total: 0, cobros: 0, dias: [] }
+let verDiasEfectivo = false
 let visitas = []
 let visitasPrev = []
 let itemsPedidos = []  // pedido_items con join al producto
@@ -161,7 +162,7 @@ async function fetchAllPaginado(makeQuery) {
 // de recaudación: un pago sin forma_pago cuenta como efectivo.
 async function cargarEfectivo(desde, hasta) {
   const { data, error } = await fetchAllPaginado(() => supabase.from('mov_cuenta')
-    .select('id, monto')
+    .select('id, monto, fecha')
     .eq('empresa_id', usuario.empresa_id)
     .eq('usuario_id', usuarioId)
     .eq('tipo', 'pago')
@@ -169,7 +170,16 @@ async function cargarEfectivo(desde, hasta) {
     .gte('fecha', desde).lte('fecha', hasta)
     .order('fecha', { ascending: false }).order('id'))
   if (error) throw error
-  return { total: data.reduce((s, m) => s + Math.abs(Number(m.monto) || 0), 0), cobros: data.length }
+  const porDia = new Map()
+  for (const m of data) {
+    const fecha = isoArg(m.fecha)
+    const dia = porDia.get(fecha) || { fecha, total: 0, cobros: 0 }
+    dia.total += Math.abs(Number(m.monto) || 0)
+    dia.cobros += 1
+    porDia.set(fecha, dia)
+  }
+  const dias = [...porDia.values()].sort((a, b) => b.fecha.localeCompare(a.fecha))
+  return { total: dias.reduce((s, d) => s + d.total, 0), cobros: data.length, dias }
 }
 
 async function cargar() {
@@ -460,6 +470,13 @@ function render() {
   renderBody()
 }
 
+const cantCobros = n => `${n} cobro${n === 1 ? '' : 's'}`
+const fmtDia = iso => {
+  const [y, m, d] = iso.split('-').map(Number)
+  const dia = ['Dom', 'Lun', 'Mar', 'Mié', 'Jue', 'Vie', 'Sáb'][new Date(y, m - 1, d).getDay()]
+  return `${dia} ${iso.split('-').reverse().join('/')}`
+}
+
 function etiquetaComision() {
   return comisionConfig.tipo === 'porcentaje' ? ` (${comisionConfig.valor}%)`
     : comisionConfig.tipo === 'fijo' ? ' (fijo)' : ''
@@ -519,12 +536,21 @@ function renderBody() {
             <div class="desc">Comisión estimada${etiquetaComision()}</div>
             ${delta(k.comisionEstim, kp.comisionEstim)}
           </div>
-          <div class="kpi dst">
+          <div class="kpi dst" style="cursor:pointer" onclick="window._toggleDiasEfectivo()">
             <div class="nro">${ars(efectivo.total)}</div>
-            <div class="desc">Efectivo recaudado · ${efectivo.cobros} cobro${efectivo.cobros === 1 ? '' : 's'}</div>
+            <div class="desc">Efectivo recaudado · ${cantCobros(efectivo.cobros)}</div>
             ${delta(efectivo.total, efectivoPrev.total)}
+            <div style="font-size:12px;font-weight:600;color:var(--gold-dk);margin-top:6px">${verDiasEfectivo ? 'Ocultar días ▲' : 'Ver por día ▼'}</div>
           </div>
         </div>
+        ${verDiasEfectivo ? `
+          <div class="sec-title">Efectivo por día</div>
+          ${!efectivo.dias.length ? `<div class="empty">Sin cobros en efectivo en el período.</div>` :
+            efectivo.dias.map(d => `<div class="bar-row">
+              <span class="nm">${fmtDia(d.fecha)}</span>
+              <span style="font-size:12px;color:var(--ink-soft)">${cantCobros(d.cobros)}</span>
+              <span class="val" style="min-width:100px">${ars(d.total)}</span>
+            </div>`).join('')}` : ''}
       </section>`
   } else if (tab === 'cats') {
     const cats = topCategorias().slice(0, 10)
@@ -637,7 +663,8 @@ window._aplicarRango = () => {
   rangoDesde = d; rangoHasta = h
   cargar()
 }
-window._setTab = v => { tab = v; renderBody() }
+window._setTab = v => { tab = v; render() }
+window._toggleDiasEfectivo = () => { verDiasEfectivo = !verDiasEfectivo; renderBody() }
 
 await cargar()
 </script>
