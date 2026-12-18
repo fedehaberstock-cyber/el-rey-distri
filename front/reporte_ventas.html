@@ -87,6 +87,16 @@
     color:var(--gold-dk);font-size:12px;font-weight:700;flex-shrink:0}
   .num-badge.top1{background:var(--gold);color:#fff}
 
+  .filtros{display:grid;grid-template-columns:1fr 1fr;gap:8px;padding:14px 18px 0}
+  .filtros select{width:100%;min-width:0;padding:9px 10px;border:1px solid var(--line);border-radius:10px;
+    font-size:14px;font-family:inherit;color:var(--ink);background:var(--card)}
+  .filtros select:disabled{opacity:.5}
+  .filtro-res{display:flex;justify-content:space-between;align-items:center;gap:8px;
+    padding:10px 18px 0;font-size:13px;color:var(--ink-soft)}
+  .filtro-res b{color:var(--ink)}
+  .filtro-res button{background:none;border:none;color:var(--gold);font-size:13px;font-weight:600;
+    cursor:pointer;font-family:inherit;white-space:nowrap}
+
   .prev-cards{display:grid;grid-template-columns:1fr 1fr;gap:10px;padding:14px 18px}
   .prev-card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:14px}
   .prev-card .name{font-size:15px;font-weight:700;margin-bottom:10px;
@@ -191,6 +201,8 @@ let comisionesHistCache = []; // [{ usuario_id, comision_tipo, comision_valor, v
 let prevExpandido = null;   // nombre del preventista con detalle abierto
 let prevSubTab    = 'productos'; // 'productos' | 'categorias' | 'clientes'
 let prevBusqProd  = '';
+let filtroCat = '';   // pestaña Productos: '' = todas
+let filtroSub = '';
 
 // ── CARGA ──────────────────────────────────────────────────────────────────
 // Paginación PARALELA: primero un count exact (head), después dispara todas las
@@ -200,7 +212,7 @@ async function fetchPedidosPaginado(desdeIso) {
     id, fecha, estado, descuento, usuario_id, cliente_id,
     usuarios!pedidos_usuario_id_fkey(nombre),
     clientes(nombre),
-    pedido_items(cantidad, precio_unit, descuento, es_bulto, u_por_bulto, costo_unit_snapshot, productos(nombre, categoria, costo, proveedores(nombre)))
+    pedido_items(cantidad, precio_unit, descuento, es_bulto, u_por_bulto, costo_unit_snapshot, productos(nombre, categoria, subcategoria, costo, proveedores(nombre)))
   `;
   const baseQuery = () => supabase.from('pedidos')
     .select(baseSelect, { count: 'exact' })
@@ -752,12 +764,39 @@ function renderChart(pf) {
 }
 
 // ── TAB PRODUCTOS ──────────────────────────────────────────────────────────
+const SIN_CAT = '(sin categoría)';
+const SIN_SUB = '(sin subcategoría)';
+const catDe = it => (it.productos?.categoria || '').trim() || SIN_CAT;
+const subDe = it => (it.productos?.subcategoria || '').trim() || SIN_SUB;
+const pasaFiltro = it => (!filtroCat || catDe(it) === filtroCat) && (!filtroSub || subDe(it) === filtroSub);
+const esc = t => String(t).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/"/g,'&quot;');
+
+// Selects con lo vendido en el período. Lo elegido queda en la lista aunque
+// el período nuevo no tenga ventas de eso.
+function filtrosProductosHtml(pf) {
+  const items = pf.flatMap(p => p.pedido_items || []);
+  const cats = new Set(items.map(catDe));
+  if (filtroCat) cats.add(filtroCat);
+  const subs = new Set(filtroCat ? items.filter(it => catDe(it) === filtroCat).map(subDe) : []);
+  if (filtroSub) subs.add(filtroSub);
+  const opts = (set, sel) => [...set].sort((a, b) => a.localeCompare(b, 'es'))
+    .map(v => `<option value="${esc(v)}" ${v === sel ? 'selected' : ''}>${esc(v)}</option>`).join('');
+  return `<div class="filtros">
+    <select aria-label="Categoría" onchange="window._setFiltroCat(this.value)">
+      <option value="">Todas las categorías</option>${opts(cats, filtroCat)}
+    </select>
+    <select aria-label="Subcategoría" onchange="window._setFiltroSub(this.value)" ${filtroCat ? '' : 'disabled'}>
+      <option value="">Todas las subcategorías</option>${opts(subs, filtroSub)}
+    </select>
+  </div>`;
+}
+
 function renderProductos(pf) {
   const box = document.getElementById('content');
   const mapa = {};
   pf.forEach(ped => {
     const descGral = 1 - (ped.descuento || 0) / 100;
-    (ped.pedido_items || []).forEach(it => {
+    (ped.pedido_items || []).filter(pasaFiltro).forEach(it => {
       const nom = it.productos?.nombre || '(sin nombre)';
       if (!mapa[nom]) mapa[nom] = { nom, u: 0, monto: 0 };
       mapa[nom].u += it.cantidad;
@@ -765,10 +804,18 @@ function renderProductos(pf) {
     });
   });
   const lista = Object.values(mapa).sort((a, b) => b.monto - a.monto);
-  if (!lista.length) { box.innerHTML = `<div class="empty">Sin ventas en este período.</div>`; return; }
+  const filtros = filtrosProductosHtml(pf) + (filtroCat ? `
+    <div class="filtro-res">
+      <span><b>${ars(lista.reduce((s, p) => s + p.monto, 0))}</b> · ${lista.reduce((s, p) => s + p.u, 0)} u · ${lista.length} producto${lista.length === 1 ? '' : 's'}</span>
+      <button onclick="window._setFiltroCat('')">Quitar filtro</button>
+    </div>` : '');
+  if (!lista.length) {
+    box.innerHTML = `${filtros}<div class="empty">Sin ventas ${filtroCat ? 'con este filtro ' : ''}en este período.</div>`;
+    return;
+  }
   const maxMonto = lista[0].monto || 1;
   const maxU = Math.max(...lista.map(p => p.u), 1);
-  box.innerHTML = `
+  box.innerHTML = `${filtros}
     <div class="section-lbl">Por monto vendido</div>
     ${lista.map((p, i) => `
       <div class="rank-item">
@@ -962,10 +1009,13 @@ window._exportar = () => {
   const pf = pedidosFiltrados();
   const nombre = `ventas_${desde}_${hasta}`;
   if (tab === 'productos' || tab === 'resumen') {
+    const filtrar = tab === 'productos';
+    const sufijo = filtrar ? [filtroCat, filtroSub].filter(Boolean)
+      .map(t => '_' + t.replace(/[^\p{L}\p{N}]+/gu, '-').replace(/^-|-$/g, '')).join('') : '';
     const mapa = {};
     pf.forEach(ped => {
       const descGral = 1 - (ped.descuento || 0) / 100;
-      (ped.pedido_items || []).forEach(it => {
+      (ped.pedido_items || []).filter(it => !filtrar || pasaFiltro(it)).forEach(it => {
         const nom = it.productos?.nombre || '(sin nombre)';
         const monto = it.cantidad * it.precio_unit * (1 - (it.descuento || 0) / 100) * descGral;
         if (!mapa[nom]) mapa[nom] = { producto: nom, unidades: 0, monto: 0 };
@@ -974,7 +1024,7 @@ window._exportar = () => {
       });
     });
     const filas = Object.values(mapa).sort((a,b) => b.monto - a.monto);
-    exportCSV(nombre, [
+    exportCSV(nombre + sufijo, [
       { key: 'producto', label: 'Producto' },
       { key: 'unidades', label: 'Unidades' },
       { key: 'monto', label: 'Monto', format: v => Math.round(v) },
@@ -1070,6 +1120,8 @@ window._setPeriodo = async (p) => {
 window._setDesde = async v => { desde = v; render(); await asegurarRangoCargado(); };
 window._setHasta = async v => { hasta = v; render(); await asegurarRangoCargado(); };
 window._setTab   = v => { tab = v; render(); };
+window._setFiltroCat = v => { filtroCat = v; filtroSub = ''; render(); };
+window._setFiltroSub = v => { filtroSub = v; render(); };
 
 // ── INIT ───────────────────────────────────────────────────────────────────
 await cargarPedidos();
